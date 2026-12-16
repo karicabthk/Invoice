@@ -1,0 +1,999 @@
+<!DOCTYPE html>
+<html lang="zh-HK">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>每月收支及伙食預算記帳工具</title>
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="收支記帳" />
+  <meta name="theme-color" content="#059669" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23059669'/%3E%3Ctext x='50' y='67' font-size='56' font-family='Arial,sans-serif' font-weight='bold' text-anchor='middle' fill='white'%3E%24%3C/text%3E%3C/svg%3E" />
+  <link rel="apple-touch-icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Crect width='100' height='100' rx='22' fill='%23059669'/%3E%3Ctext x='50' y='67' font-size='56' font-family='Arial,sans-serif' font-weight='bold' text-anchor='middle' fill='white'%3E%24%3C/text%3E%3C/svg%3E" />
+  <script src="https://cdn.tailwindcss.com/3.4.17"></script>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.1/dist/chart.umd.min.js"></script>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet" />
+  <style>
+    body {
+      font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'PingFang HK', 'Microsoft JhengHei', sans-serif;
+    }
+    .toast-enter {
+      animation: toastSlideIn 0.25s ease-out forwards;
+    }
+    @keyframes toastSlideIn {
+      from { opacity: 0; transform: translateY(12px); }
+      to { opacity: 1; transform: translateY(0); }
+    }
+  </style>
+</head>
+<body class="bg-slate-50 text-slate-800 min-h-screen">
+  <!-- Toast Container -->
+  <div id="toast-container" class="fixed bottom-4 right-4 z-50 flex flex-col gap-2 pointer-events-none"></div>
+
+  <!-- Live Camera Modal -->
+  <div id="camera-modal" class="hidden fixed inset-0 z-50 bg-slate-900/80 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-md w-full overflow-hidden">
+      <div class="px-4 py-3 border-b border-slate-100 flex items-center justify-between">
+        <h3 class="text-base font-bold text-slate-900">即時拍攝收據</h3>
+        <button id="close-camera-btn" type="button" class="text-sm text-slate-500 hover:text-slate-800 font-medium">關閉</button>
+      </div>
+      <div class="bg-black relative aspect-[4/3] flex items-center justify-center">
+        <video id="camera-video" autoplay playsinline muted class="w-full h-full object-cover"></video>
+        <canvas id="camera-canvas" class="hidden"></canvas>
+      </div>
+      <div class="p-4 flex items-center justify-between gap-3">
+        <button id="fallback-picker-btn" type="button" class="px-3.5 py-2.5 rounded-xl border border-slate-200 text-slate-700 text-xs font-semibold hover:bg-slate-50 transition">
+          改用相簿/檔案
+        </button>
+        <button id="snap-photo-btn" type="button" class="flex-1 py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition shadow-sm">
+          📸 立即影相
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Duplicate Amount Confirmation Modal -->
+  <div id="dup-modal" class="hidden fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+      <div class="flex items-center gap-2.5 mb-2">
+        <span class="inline-flex items-center justify-center w-7 h-7 rounded-lg bg-amber-100 text-amber-700 font-bold text-sm">!</span>
+        <h3 class="text-lg font-bold text-slate-900">懷疑重覆金額支出</h3>
+      </div>
+      <p id="dup-modal-msg" class="text-sm text-slate-600 mb-5 leading-relaxed"></p>
+      <div class="flex justify-end gap-2">
+        <button id="cancel-dup-btn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">取消記帳</button>
+        <button id="confirm-dup-btn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium bg-emerald-600 text-white hover:bg-emerald-700 transition">確認無重覆，照記</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Reset Confirmation Modal -->
+  <div id="reset-modal" class="hidden fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-sm flex items-center justify-center p-4">
+    <div class="bg-white rounded-2xl shadow-xl max-w-sm w-full p-6">
+      <h3 class="text-lg font-bold text-slate-900 mb-2">重設為 12 月初始資料？</h3>
+      <p class="text-sm text-slate-600 mb-5">此操作會清除你在本頁手動新增的紀錄，並還原至 12 月 14 日的 9 筆基準支出與預設預算。</p>
+      <div class="flex justify-end gap-2">
+        <button id="cancel-reset-btn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium text-slate-600 hover:bg-slate-100 transition">取消</button>
+        <button id="confirm-reset-btn" type="button" class="px-4 py-2 rounded-xl text-sm font-medium bg-rose-600 text-white hover:bg-rose-700 transition">確認重設</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="max-w-6xl mx-auto px-4 sm:px-6 py-6 sm:py-8 space-y-6">
+    <!-- Header -->
+    <header class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <div>
+        <div class="flex items-center gap-2.5">
+          <span class="inline-flex items-center justify-center w-9 h-9 rounded-xl bg-emerald-600 text-white font-bold text-lg shadow-sm">$</span>
+          <h1 class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">每月收支及伙食預算記帳</h1>
+        </div>
+        <p class="text-sm text-slate-500 mt-1">即時記錄收入與消費，自動追蹤每日可用飲食資金及每餐平均預算</p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <select id="month-filter" class="px-3 py-2 rounded-xl border border-slate-200 bg-white text-sm font-medium text-slate-700 shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500">
+          <option value="2026-12">2026 年 12 月</option>
+        </select>
+        <button id="pull-sync-btn" type="button" class="px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-sm font-medium hover:bg-emerald-700 transition shadow-sm">
+          🔄 立即同步
+        </button>
+        <button id="copy-sync-btn" type="button" class="px-3.5 py-2 rounded-xl bg-slate-900 text-white text-sm font-medium hover:bg-slate-800 transition shadow-sm">
+          複製紀錄同步至試算表
+        </button>
+        <button id="export-csv-btn" type="button" class="px-3.5 py-2 rounded-xl bg-white border border-slate-200 text-slate-700 text-sm font-medium hover:bg-slate-100 transition shadow-sm">
+          匯出 CSV
+        </button>
+        <button id="open-reset-btn" type="button" class="px-3 py-2 rounded-xl text-slate-500 text-sm font-medium hover:text-rose-600 hover:bg-rose-50 transition">
+          重設
+        </button>
+      </div>
+    </header>
+
+    <!-- Low Daily Budget Warning Banner -->
+    <div id="warning-banner" class="hidden rounded-2xl border border-rose-200 bg-rose-50 p-4 sm:p-5 shadow-sm">
+      <div class="flex items-start gap-3">
+        <div class="shrink-0 w-9 h-9 rounded-xl bg-rose-600 text-white flex items-center justify-center font-bold text-base">!</div>
+        <div class="flex-1 min-w-0">
+          <h2 class="text-base font-bold text-rose-900">支出過多警告：每日可用飲食資金已低於 HK$100</h2>
+          <p id="warning-message" class="text-sm text-rose-800 mt-1 leading-relaxed"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- Quick Entry Form -->
+    <section class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-base font-bold text-slate-900">即時記帳輸入</h2>
+        <div class="inline-flex rounded-xl bg-slate-100 p-1">
+          <button id="type-expense-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition">支出</button>
+          <button id="type-income-btn" type="button" class="px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition">收入</button>
+        </div>
+      </div>
+
+      <form id="entry-form" class="space-y-3.5">
+        <!-- Amount Input at the very top for quick mobile entry -->
+        <div>
+          <label for="entry-amount" class="block text-xs font-semibold text-emerald-700 mb-1">金額 (HKD)</label>
+          <div class="relative">
+            <span class="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400 font-bold text-lg">HK$</span>
+            <input id="entry-amount" type="number" inputmode="decimal" step="0.01" min="0.01" placeholder="0.00" required class="w-full pl-14 pr-4 py-3 rounded-xl border-2 border-emerald-200 bg-emerald-50/30 text-2xl font-bold text-slate-900 focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500" />
+          </div>
+        </div>
+
+        <!-- Camera & Screenshot Upload Buttons -->
+        <div class="grid grid-cols-2 gap-2.5">
+          <input id="camera-input" type="file" accept="image/*" capture="environment" class="hidden" />
+          <input id="upload-input" type="file" accept="image/*" class="hidden" />
+          <button id="camera-btn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition">
+            <span>📷</span><span>影相記帳</span>
+          </button>
+          <button id="upload-btn" type="button" class="flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl border border-slate-200 bg-slate-50 hover:bg-slate-100 text-slate-700 text-xs font-semibold transition">
+            <span>🖼️</span><span>上傳截圖</span>
+          </button>
+        </div>
+
+        <!-- Receipt Image Preview -->
+        <div id="receipt-preview-box" class="hidden rounded-xl border border-emerald-200 bg-emerald-50/50 p-2.5 flex items-center gap-3">
+          <img id="receipt-preview-img" src="" alt="收據預覽" class="w-12 h-12 rounded-lg object-cover border border-slate-200 shrink-0" />
+          <div class="flex-1 min-w-0">
+            <div id="receipt-preview-name" class="text-xs font-medium text-slate-800 truncate"></div>
+            <div class="text-[11px] text-slate-500">已附加收據圖片（請確認上方金額後新增）</div>
+          </div>
+          <button id="remove-receipt-btn" type="button" class="text-xs text-rose-600 hover:text-rose-700 font-medium px-2 py-1">移除</button>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="entry-date" class="block text-xs font-medium text-slate-600 mb-1">日期</label>
+            <input id="entry-date" type="date" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+          <div>
+            <label for="entry-title" class="block text-xs font-medium text-slate-600 mb-1">商戶 / 項目名稱</label>
+            <input id="entry-title" type="text" placeholder="例如：惠康、茶餐廳" required class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-2 gap-3">
+          <div>
+            <label for="entry-category" class="block text-xs font-medium text-slate-600 mb-1">類別</label>
+            <select id="entry-category" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500"></select>
+          </div>
+          <div>
+            <label for="entry-payment" class="block text-xs font-medium text-slate-600 mb-1">付款 / 收款方式</label>
+            <select id="entry-payment" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500">
+              <option value="八達通">八達通</option>
+              <option value="信用卡">信用卡</option>
+              <option value="PayMe / FPS">PayMe / FPS</option>
+              <option value="現金">現金</option>
+              <option value="銀行轉賬">銀行轉賬</option>
+            </select>
+          </div>
+        </div>
+
+        <div>
+          <label for="entry-note" class="block text-xs font-medium text-slate-600 mb-1">細項備註（選填）</label>
+          <input id="entry-note" type="text" placeholder="例如：晚餐、超市食材夠煮3餐" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+        </div>
+
+        <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-sm font-semibold transition shadow-sm">
+          新增紀錄
+        </button>
+      </form>
+    </section>
+
+
+    <!-- KPI Cards -->
+    <section class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+      <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+        <div class="text-xs font-semibold uppercase tracking-wider text-emerald-700">每餐平均可用食材/用餐支出</div>
+        <div id="kpi-per-meal" class="text-2xl sm:text-3xl font-bold text-slate-900 mt-2">HK$0.00</div>
+        <div id="kpi-per-meal-sub" class="text-xs text-slate-500 mt-1.5">每日 3 餐基準</div>
+      </div>
+
+      <div id="kpi-daily-card" class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">每日平均可用飲食資金</div>
+        <div id="kpi-daily" class="text-2xl sm:text-3xl font-bold text-slate-900 mt-2">HK$0.00</div>
+        <div id="kpi-daily-sub" class="text-xs text-slate-500 mt-1.5">警戒線：HK$100.00 / 日</div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">扣除預留後剩餘日常可用</div>
+        <div id="kpi-remaining" class="text-2xl sm:text-3xl font-bold text-slate-900 mt-2">HK$0.00</div>
+        <div id="kpi-remaining-sub" class="text-xs text-slate-500 mt-1.5">已扣 HK$500 特別預留</div>
+      </div>
+
+      <div class="bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm">
+        <div class="text-xs font-semibold uppercase tracking-wider text-slate-500">當月總支出 / 總收入</div>
+        <div id="kpi-expense" class="text-2xl sm:text-3xl font-bold text-slate-900 mt-2">HK$0.00</div>
+        <div id="kpi-income-sub" class="text-xs text-slate-500 mt-1.5">總收入：HK$0.00</div>
+      </div>
+    </section>
+
+    <!-- Data & Settings Grid -->
+    <div class="grid grid-cols-1 lg:grid-cols-12 gap-6">
+      <!-- Left Column: Budget Settings -->
+      <div class="lg:col-span-5 space-y-6">
+        <!-- Budget Parameters -->
+        <section class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
+          <h2 class="text-base font-bold text-slate-900 mb-3">當月預算與計算參數</h2>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div>
+              <label for="setting-budget" class="block text-xs font-medium text-slate-600 mb-1">當月總預算 (HKD)</label>
+              <input id="setting-budget" type="number" step="10" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div>
+              <label for="setting-reserve" class="block text-xs font-medium text-slate-600 mb-1">特別預留基金 (HKD)</label>
+              <input id="setting-reserve" type="number" step="10" min="0" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+            <div>
+              <label for="setting-meals" class="block text-xs font-medium text-slate-600 mb-1">每日預設正餐數</label>
+              <input id="setting-meals" type="number" step="1" min="1" max="6" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+            </div>
+          </div>
+          <p class="text-xs text-slate-400 mt-2.5">修改以上數值會即時重算每日可用資金及每餐平均預算，並自動儲存於本機瀏覽器。</p>
+          <div class="mt-4 pt-4 border-t border-slate-100">
+            <div class="flex items-center justify-between mb-1">
+              <label for="setting-webhook" class="block text-xs font-semibold text-slate-700">Google Sheet 直接同步網址 (Apps Script URL)</label>
+              <span id="sync-status-badge" class="text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500">未設定</span>
+            </div>
+            <input id="setting-webhook" type="url" placeholder="貼上 https://script.google.com/macros/s/.../exec" class="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs focus:outline-none focus:ring-2 focus:ring-emerald-500" />
+          </div>
+        </section>
+      </div>
+
+      <!-- Right Column: Chart + Transactions Table -->
+      <div class="lg:col-span-7 space-y-6">
+        <!-- Category Breakdown Chart -->
+        <section class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
+          <div class="flex items-center justify-between mb-3">
+            <h2 class="text-base font-bold text-slate-900">當月支出類別分佈</h2>
+            <span id="chart-total-label" class="text-xs font-medium text-slate-500"></span>
+          </div>
+          <div class="relative h-64">
+            <canvas id="category-chart"></canvas>
+          </div>
+        </section>
+
+        <!-- Transactions List -->
+        <section class="bg-white rounded-2xl p-5 sm:p-6 border border-slate-200/80 shadow-sm">
+          <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 mb-4">
+            <h2 class="text-base font-bold text-slate-900">收支明細紀錄</h2>
+            <div class="flex flex-wrap items-center gap-2">
+              <select id="filter-type" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700">
+                <option value="all">全部類型</option>
+                <option value="expense">只看支出</option>
+                <option value="income">只看收入</option>
+              </select>
+              <select id="filter-category" class="px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-xs font-medium text-slate-700">
+                <option value="all">全部類別</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="overflow-x-auto">
+            <table class="w-full text-left border-collapse">
+              <thead>
+                <tr class="border-b border-slate-200 text-xs font-semibold text-slate-500">
+                  <th class="py-2.5 pr-3">日期</th>
+                  <th class="py-2.5 px-3">項目</th>
+                  <th class="py-2.5 px-3">類別</th>
+                  <th class="py-2.5 px-3 text-right">金額</th>
+                  <th class="py-2.5 pl-3 text-right">操作</th>
+                </tr>
+              </thead>
+              <tbody id="transactions-tbody" class="divide-y divide-slate-100 text-sm"></tbody>
+            </table>
+          </div>
+          <div id="empty-state" class="hidden py-10 text-center text-sm text-slate-400">
+            暫時未有符合條件嘅收支紀錄
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const STORAGE_KEY = 'hk_monthly_finance_tracker_v1';
+
+    const EXPENSE_CATEGORIES = ['食材', '外食餐飲', '日用品', '交通', '娛樂/比賽', '固定開支', '其他'];
+    const INCOME_CATEGORIES = ['薪金', '獎金', '兼職/其他收入'];
+
+    const INITIAL_DATA = {
+      settings: {
+        budget: 3500,
+        reserve: 500,
+        mealsPerDay: 3,
+        webhookUrl: ''
+      },
+      transactions: [
+        { id: 'dec-1', date: '2026-12-03', type: 'expense', title: '惠康超級市場 (Wellcome)', category: '食材', payment: '信用卡', note: '超市食材採購', amount: 175.90 },
+        { id: 'dec-2', date: '2026-12-04', type: 'expense', title: '麥當勞 (McDonald\'s)', category: '外食餐飲', payment: '八達通', note: '餐飲', amount: 49.00 },
+        { id: 'dec-3', date: '2026-12-05', type: 'expense', title: '鑽石山茶餐廳', category: '外食餐飲', payment: '現金', note: '餐飲', amount: 79.00 },
+        { id: 'dec-4', date: '2026-12-08', type: 'expense', title: '茶餐廳', category: '外食餐飲', payment: '八達通', note: '晚餐', amount: 80.00 },
+        { id: 'dec-5', date: '2026-12-12', type: 'expense', title: 'Pizza Hut', category: '外食餐飲', payment: '信用卡', note: '餐飲', amount: 100.00 },
+        { id: 'dec-6', date: '2026-12-13', type: 'expense', title: '茶餐廳', category: '外食餐飲', payment: '現金', note: '餐飲', amount: 50.00 },
+        { id: 'dec-7', date: '2026-12-13', type: 'expense', title: '麥當勞 (McDonald\'s)', category: '外食餐飲', payment: '信用卡', note: '餐飲', amount: 30.50 },
+        { id: 'dec-8', date: '2026-12-14', type: 'expense', title: '日用品開支', category: '日用品', payment: '八達通', note: '雜項', amount: 330.00 },
+        { id: 'dec-9', date: '2026-12-14', type: 'expense', title: '其他月內累積正餐與日常雜項開支', category: '外食餐飲', payment: '八達通', note: '12月14日前累計項目', amount: 257.80 }
+      ]
+    };
+
+    let state = loadState();
+    let currentEntryType = 'expense';
+    let attachedReceiptName = '';
+    let categoryChartInstance = null;
+
+    function loadState() {
+      try {
+        const raw = localStorage.getItem(STORAGE_KEY);
+        if (raw) {
+          const parsed = JSON.parse(raw);
+          if (parsed && Array.isArray(parsed.transactions) && parsed.settings) {
+            return parsed;
+          }
+        }
+      } catch (e) {}
+      return JSON.parse(JSON.stringify(INITIAL_DATA));
+    }
+
+    function saveState() {
+      try {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+      } catch (e) {}
+    }
+
+    function showToast(msg, variant = 'success') {
+      const container = document.getElementById('toast-container');
+      const el = document.createElement('div');
+      const bg = variant === 'error' ? 'bg-rose-600' : 'bg-slate-900';
+      el.className = `toast-enter pointer-events-auto px-4 py-2.5 rounded-xl text-white text-sm font-medium shadow-lg ${bg}`;
+      el.textContent = msg;
+      container.appendChild(el);
+      setTimeout(() => {
+        el.remove();
+      }, 2800);
+    }
+
+    function formatHKD(num) {
+      const val = Number(num) || 0;
+      const sign = val < 0 ? '-' : '';
+      return `${sign}HK$${Math.abs(val).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+    }
+
+    function getRemainingDaysInMonth(monthStr) {
+      const [y, m] = monthStr.split('-').map(Number);
+      const now = new Date();
+      const currentY = now.getFullYear();
+      const currentM = now.getMonth() + 1;
+      const daysInMonth = new Date(y, m, 0).getDate();
+      if (y === currentY && m === currentM) {
+        return Math.max(1, daysInMonth - now.getDate() + 1);
+      }
+      return daysInMonth;
+    }
+
+    function populateMonthOptions() {
+      const select = document.getElementById('month-filter');
+      const prev = select.value || '2026-12';
+      const months = new Set(['2026-12']);
+      state.transactions.forEach(t => {
+        if (t.date && t.date.length >= 7) {
+          months.add(t.date.slice(0, 7));
+        }
+      });
+      const sorted = Array.from(months).sort().reverse();
+      select.innerHTML = sorted.map(m => {
+        const [y, mo] = m.split('-');
+        return `<option value="${m}">${y} 年 ${Number(mo)} 月</option>`;
+      }).join('');
+      select.value = months.has(prev) ? prev : sorted[0];
+    }
+
+    function populateEntryCategories() {
+      const select = document.getElementById('entry-category');
+      const list = currentEntryType === 'expense' ? EXPENSE_CATEGORIES : INCOME_CATEGORIES;
+      select.innerHTML = list.map(c => `<option value="${c}">${c}</option>`).join('');
+    }
+
+    function populateFilterCategories() {
+      const select = document.getElementById('filter-category');
+      const prev = select.value || 'all';
+      const allCats = [...EXPENSE_CATEGORIES, ...INCOME_CATEGORIES];
+      select.innerHTML = `<option value="all">全部類別</option>` +
+        allCats.map(c => `<option value="${c}">${c}</option>`).join('');
+      select.value = allCats.includes(prev) ? prev : 'all';
+    }
+
+    function setEntryType(type) {
+      currentEntryType = type;
+      const expBtn = document.getElementById('type-expense-btn');
+      const incBtn = document.getElementById('type-income-btn');
+      if (type === 'expense') {
+        expBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-slate-900 shadow-sm transition';
+        incBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+      } else {
+        incBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold bg-white text-emerald-700 shadow-sm transition';
+        expBtn.className = 'px-3 py-1.5 rounded-lg text-xs font-semibold text-slate-600 hover:text-slate-900 transition';
+      }
+      populateEntryCategories();
+    }
+
+    function renderAll() {
+      populateMonthOptions();
+      const selectedMonth = document.getElementById('month-filter').value;
+      const monthTx = state.transactions.filter(t => t.date.startsWith(selectedMonth));
+
+      const totalExpense = monthTx.filter(t => t.type === 'expense').reduce((s, t) => s + Number(t.amount), 0);
+      const totalIncome = monthTx.filter(t => t.type === 'income').reduce((s, t) => s + Number(t.amount), 0);
+
+      const budget = Number(state.settings.budget) || 0;
+      const reserve = Number(state.settings.reserve) || 0;
+      const mealsPerDay = Math.max(1, Number(state.settings.mealsPerDay) || 3);
+
+      const netBudget = budget - reserve;
+      const remainingDailyPool = netBudget - totalExpense;
+      const remainingDays = getRemainingDaysInMonth(selectedMonth);
+      const dailyAvailable = remainingDailyPool / remainingDays;
+      const perMealAvailable = dailyAvailable / mealsPerDay;
+
+      document.getElementById('kpi-per-meal').textContent = formatHKD(perMealAvailable);
+      document.getElementById('kpi-per-meal-sub').textContent = `以餘下 ${remainingDays} 日 · 每日 ${mealsPerDay} 餐計算`;
+
+      const dailyEl = document.getElementById('kpi-daily');
+      const dailyCard = document.getElementById('kpi-daily-card');
+      dailyEl.textContent = formatHKD(dailyAvailable);
+      document.getElementById('kpi-daily-sub').textContent = `警戒線：HK$100.00 / 日（餘下 ${remainingDays} 日）`;
+
+      document.getElementById('kpi-remaining').textContent = formatHKD(remainingDailyPool);
+      document.getElementById('kpi-remaining-sub').textContent = `總預算 ${formatHKD(budget)} - 預留 ${formatHKD(reserve)}`;
+
+      document.getElementById('kpi-expense').textContent = formatHKD(totalExpense);
+      document.getElementById('kpi-income-sub').textContent = `總收入：${formatHKD(totalIncome)}`;
+
+      // Warning banner when dailyAvailable < 100
+      const warningBanner = document.getElementById('warning-banner');
+      const warningMsg = document.getElementById('warning-message');
+      if (dailyAvailable < 100) {
+        warningBanner.classList.remove('hidden');
+        dailyCard.className = 'bg-rose-50 rounded-2xl p-5 border border-rose-300 shadow-sm';
+        dailyEl.className = 'text-2xl sm:text-3xl font-bold text-rose-700 mt-2';
+
+        const diningOut = monthTx.filter(t => t.type === 'expense' && t.category === '外食餐飲').reduce((s, t) => s + Number(t.amount), 0);
+        const diningPct = totalExpense > 0 ? Math.round((diningOut / totalExpense) * 100) : 0;
+        let advice = `目前每日平均只剩 ${formatHKD(dailyAvailable)}（每餐約 ${formatHKD(perMealAvailable)}）。`;
+        if (diningPct >= 45) {
+          advice += `你本月「外食餐飲」佔總支出 ${diningPct}%（${formatHKD(diningOut)}），建議未來數日改為超市買食材自煮或減少高價外賣，將單餐控制喺 HK$30–35 以內。`;
+        } else {
+          advice += `建議暫緩非必要雜項購物，優先消耗家中現有食材以拉高每日可用餐飲額度。`;
+        }
+        warningMsg.textContent = advice;
+      } else {
+        warningBanner.classList.add('hidden');
+        dailyCard.className = 'bg-white rounded-2xl p-5 border border-slate-200/80 shadow-sm';
+        dailyEl.className = 'text-2xl sm:text-3xl font-bold text-slate-900 mt-2';
+      }
+
+      renderChart(monthTx, totalExpense);
+      renderTable(monthTx);
+    }
+
+    function renderChart(monthTx, totalExpense) {
+      document.getElementById('chart-total-label').textContent = `支出總計：${formatHKD(totalExpense)}`;
+      const totals = {};
+      EXPENSE_CATEGORIES.forEach(c => { totals[c] = 0; });
+      monthTx.filter(t => t.type === 'expense').forEach(t => {
+        totals[t.category] = (totals[t.category] || 0) + Number(t.amount);
+      });
+
+      const labels = EXPENSE_CATEGORIES;
+      const data = labels.map(l => Number(totals[l].toFixed(2)));
+      const colors = ['#10b981', '#f59e0b', '#6366f1', '#0ea5e9', '#ec4899', '#8b5cf6', '#94a3b8'];
+
+      const ctx = document.getElementById('category-chart').getContext('2d');
+      if (categoryChartInstance) {
+        categoryChartInstance.destroy();
+      }
+      categoryChartInstance = new Chart(ctx, {
+        type: 'doughnut',
+        data: {
+          labels,
+          datasets: [{
+            data,
+            backgroundColor: colors,
+            borderWidth: 2,
+            borderColor: '#ffffff'
+          }]
+        },
+        options: {
+          responsive: true,
+          maintainAspectRatio: false,
+          plugins: {
+            legend: {
+              position: 'right',
+              labels: {
+                boxWidth: 12,
+                padding: 12,
+                font: { size: 12 }
+              }
+            }
+          }
+        }
+      });
+    }
+
+    function renderTable(monthTx) {
+      const typeFilter = document.getElementById('filter-type').value;
+      const catFilter = document.getElementById('filter-category').value;
+
+      const filtered = monthTx
+        .filter(t => (typeFilter === 'all' || t.type === typeFilter))
+        .filter(t => (catFilter === 'all' || t.category === catFilter))
+        .sort((a, b) => b.date.localeCompare(a.date));
+
+      const tbody = document.getElementById('transactions-tbody');
+      const emptyState = document.getElementById('empty-state');
+
+      if (filtered.length === 0) {
+        tbody.innerHTML = '';
+        emptyState.classList.remove('hidden');
+        return;
+      }
+
+      emptyState.classList.add('hidden');
+      tbody.innerHTML = filtered.map(t => {
+        const isInc = t.type === 'income';
+        const amtClass = isInc ? 'text-emerald-600 font-semibold' : 'text-slate-900 font-semibold';
+        const amtPrefix = isInc ? '+' : '-';
+        const badgeClass = isInc
+          ? 'bg-emerald-50 text-emerald-700 border-emerald-200'
+          : 'bg-slate-100 text-slate-700 border-slate-200';
+        return `
+          <tr class="hover:bg-slate-50/80 transition">
+            <td class="py-3 pr-3 whitespace-nowrap text-slate-500 text-xs">${t.date}</td>
+            <td class="py-3 px-3">
+              <div class="font-medium text-slate-900">${escapeHtml(t.title)}</div>
+              <div class="text-xs text-slate-400">${escapeHtml(t.payment || '')}${t.note ? ' · ' + escapeHtml(t.note) : ''}</div>
+            </td>
+            <td class="py-3 px-3 whitespace-nowrap">
+              <span class="inline-block px-2 py-0.5 rounded-md text-xs font-medium border ${badgeClass}">${escapeHtml(t.category)}</span>
+            </td>
+            <td class="py-3 px-3 whitespace-nowrap text-right ${amtClass}">${amtPrefix}${formatHKD(t.amount)}</td>
+            <td class="py-3 pl-3 whitespace-nowrap text-right">
+              <button type="button" data-delete-id="${t.id}" class="text-xs text-slate-400 hover:text-rose-600 font-medium transition">刪除</button>
+            </td>
+          </tr>
+        `;
+      }).join('');
+    }
+
+    function escapeHtml(str) {
+      return String(str || '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;');
+    }
+
+    function copyTextToClipboard(text) {
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(() => {
+          showToast('已複製最新紀錄！可以直接貼到對話同步至 Google Sheet');
+        }).catch(() => fallbackCopy(text));
+      } else {
+        fallbackCopy(text);
+      }
+    }
+
+    function fallbackCopy(text) {
+      const ta = document.createElement('textarea');
+      ta.value = text;
+      ta.style.position = 'fixed';
+      ta.style.opacity = '0';
+      document.body.appendChild(ta);
+      ta.select();
+      try {
+        document.execCommand('copy');
+        showToast('已複製最新紀錄！可以直接貼到對話同步至 Google Sheet');
+      } catch (e) {
+        showToast('複製失敗，請改用匯出 CSV', 'error');
+      }
+      ta.remove();
+    }
+
+    // Event Listeners
+    function handleReceiptFile(file) {
+      if (!file) return;
+      attachedReceiptName = file.name || '收據相片';
+      const reader = new FileReader();
+      reader.onload = (ev) => {
+        document.getElementById('receipt-preview-img').src = ev.target.result;
+        document.getElementById('receipt-preview-name').textContent = attachedReceiptName;
+        document.getElementById('receipt-preview-box').classList.remove('hidden');
+        if (!document.getElementById('entry-title').value.trim()) {
+          document.getElementById('entry-title').value = '收據消費';
+        }
+        document.getElementById('entry-amount').focus();
+        showToast('已載入收據相片，請輸入金額後新增');
+      };
+      reader.readAsDataURL(file);
+    }
+
+    function clearReceiptPreview() {
+      attachedReceiptName = '';
+      document.getElementById('receipt-preview-img').src = '';
+      document.getElementById('receipt-preview-name').textContent = '';
+      document.getElementById('receipt-preview-box').classList.add('hidden');
+      document.getElementById('camera-input').value = '';
+      document.getElementById('upload-input').value = '';
+    }
+
+    let activeCameraStream = null;
+
+    function stopCameraStream() {
+      if (activeCameraStream) {
+        activeCameraStream.getTracks().forEach(t => t.stop());
+        activeCameraStream = null;
+      }
+      const video = document.getElementById('camera-video');
+      if (video) video.srcObject = null;
+      document.getElementById('camera-modal').classList.add('hidden');
+    }
+
+    function applyReceiptDataUrl(dataUrl, labelName) {
+      attachedReceiptName = labelName || '收據相片';
+      document.getElementById('receipt-preview-img').src = dataUrl;
+      document.getElementById('receipt-preview-name').textContent = attachedReceiptName;
+      document.getElementById('receipt-preview-box').classList.remove('hidden');
+      if (!document.getElementById('entry-title').value.trim()) {
+        document.getElementById('entry-title').value = '收據消費';
+      }
+      document.getElementById('entry-amount').focus();
+      showToast('已載入收據相片，請輸入金額後新增');
+    }
+
+    document.getElementById('camera-btn').addEventListener('click', async () => {
+      if (navigator.mediaDevices && navigator.mediaDevices.getUserMedia) {
+        try {
+          activeCameraStream = await navigator.mediaDevices.getUserMedia({
+            video: { facingMode: { ideal: 'environment' } },
+            audio: false
+          });
+          const video = document.getElementById('camera-video');
+          video.srcObject = activeCameraStream;
+          document.getElementById('camera-modal').classList.remove('hidden');
+          return;
+        } catch (err) {
+          stopCameraStream();
+          showToast('預覽環境未授權直接開鏡頭，已改用系統相片選擇器', 'error');
+        }
+      }
+      document.getElementById('camera-input').click();
+    });
+
+    document.getElementById('close-camera-btn').addEventListener('click', stopCameraStream);
+    document.getElementById('fallback-picker-btn').addEventListener('click', () => {
+      stopCameraStream();
+      document.getElementById('camera-input').click();
+    });
+    document.getElementById('snap-photo-btn').addEventListener('click', () => {
+      const video = document.getElementById('camera-video');
+      const canvas = document.getElementById('camera-canvas');
+      if (!video.videoWidth || !video.videoHeight) return;
+      canvas.width = video.videoWidth;
+      canvas.height = video.videoHeight;
+      canvas.getContext('2d').drawImage(video, 0, 0, canvas.width, canvas.height);
+      const dataUrl = canvas.toDataURL('image/jpeg', 0.85);
+      const now = new Date();
+      const stamp = `${now.getHours().toString().padStart(2, '0')}${now.getMinutes().toString().padStart(2, '0')}`;
+      stopCameraStream();
+      applyReceiptDataUrl(dataUrl, `即時拍攝_${stamp}.jpg`);
+    });
+    document.getElementById('upload-btn').addEventListener('click', () => {
+      document.getElementById('upload-input').click();
+    });
+    document.getElementById('camera-input').addEventListener('change', (e) => handleReceiptFile(e.target.files[0]));
+    document.getElementById('upload-input').addEventListener('change', (e) => handleReceiptFile(e.target.files[0]));
+    document.getElementById('remove-receipt-btn').addEventListener('click', clearReceiptPreview);
+
+    document.getElementById('type-expense-btn').addEventListener('click', () => setEntryType('expense'));
+    document.getElementById('type-income-btn').addEventListener('click', () => setEntryType('income'));
+
+    let pendingDuplicateTx = null;
+
+    function commitTransaction(newTx, forceDuplicate = false) {
+      state.transactions.push(newTx);
+      saveState();
+      renderAll();
+
+      document.getElementById('entry-amount').value = '';
+      document.getElementById('entry-title').value = '';
+      document.getElementById('entry-note').value = '';
+      clearReceiptPreview();
+
+      const webhookUrl = (state.settings.webhookUrl || '').trim();
+      if (webhookUrl.startsWith('https://')) {
+        const payload = Object.assign({}, newTx, { forceDuplicate });
+        fetch(webhookUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        }).then(() => {
+          showToast(`已新增並同步至 Google Sheet：${newTx.title} (${formatHKD(newTx.amount)})`);
+          setTimeout(() => syncFromSheet(true), 1500);
+        }).catch(() => {
+          showToast('已儲存於本機，但同步至 Google Sheet 失敗', 'error');
+        });
+      } else {
+        showToast(`已新增${newTx.type === 'income' ? '收入' : '支出'}：${newTx.title} (${formatHKD(newTx.amount)})`);
+      }
+    }
+
+    document.getElementById('cancel-dup-btn').addEventListener('click', () => {
+      pendingDuplicateTx = null;
+      document.getElementById('dup-modal').classList.add('hidden');
+      showToast('已取消重覆記帳');
+    });
+
+    document.getElementById('confirm-dup-btn').addEventListener('click', () => {
+      const tx = pendingDuplicateTx;
+      pendingDuplicateTx = null;
+      document.getElementById('dup-modal').classList.add('hidden');
+      if (tx) {
+        commitTransaction(tx, true);
+      }
+    });
+
+    document.getElementById('entry-form').addEventListener('submit', (e) => {
+      e.preventDefault();
+      const date = document.getElementById('entry-date').value;
+      const amount = parseFloat(document.getElementById('entry-amount').value);
+      const title = document.getElementById('entry-title').value.trim();
+      const category = document.getElementById('entry-category').value;
+      const payment = document.getElementById('entry-payment').value;
+      const note = document.getElementById('entry-note').value.trim();
+
+      if (!date || !title || isNaN(amount) || amount <= 0) {
+        showToast('請填寫有效的日期、項目及金額', 'error');
+        return;
+      }
+
+      const finalNote = attachedReceiptName
+        ? (note ? `${note} [收據: ${attachedReceiptName}]` : `[收據: ${attachedReceiptName}]`)
+        : note;
+
+      const newTx = {
+        id: 'tx-' + Date.now() + '-' + Math.random().toString(36).slice(2, 6),
+        date,
+        type: currentEntryType,
+        title,
+        category,
+        payment,
+        note: finalNote,
+        amount
+      };
+
+      if (currentEntryType === 'expense') {
+        const expenses = state.transactions.filter(t => t.type === 'expense');
+        const latestExpense = expenses.length > 0 ? expenses[expenses.length - 1] : null;
+        if (latestExpense && Math.abs(Number(latestExpense.amount) - amount) < 0.001) {
+          pendingDuplicateTx = newTx;
+          document.getElementById('dup-modal-msg').textContent =
+            `上一筆支出「${latestExpense.title}」（${latestExpense.date}）金額同樣係 ${formatHKD(amount)}。為免重覆記帳，請確認係咪真係要再記一筆？`;
+          document.getElementById('dup-modal').classList.remove('hidden');
+          return;
+        }
+      }
+
+      commitTransaction(newTx, false);
+    });
+
+    document.getElementById('transactions-tbody').addEventListener('click', (e) => {
+      const btn = e.target.closest('[data-delete-id]');
+      if (!btn) return;
+      const id = btn.getAttribute('data-delete-id');
+      const targetTx = state.transactions.find(t => t.id === id);
+      state.transactions = state.transactions.filter(t => t.id !== id);
+      saveState();
+      renderAll();
+
+      const webhookUrl = (state.settings.webhookUrl || '').trim();
+      if (targetTx && webhookUrl.startsWith('https://')) {
+        fetch(webhookUrl, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify({
+            action: 'delete',
+            type: targetTx.type,
+            date: targetTx.date,
+            title: targetTx.title,
+            amount: targetTx.amount
+          })
+        }).then(() => {
+          showToast('已刪除並同步至 Google Sheet');
+          setTimeout(() => syncFromSheet(true), 1500);
+        }).catch(() => {
+          showToast('已從本機刪除，但未能同步刪除 Google Sheet 紀錄', 'error');
+        });
+      } else {
+        showToast('已刪除該筆紀錄');
+      }
+    });
+
+    document.getElementById('setting-webhook').addEventListener('input', () => {
+      state.settings.webhookUrl = document.getElementById('setting-webhook').value.trim();
+      saveState();
+      updateSyncBadge();
+    });
+
+    ['setting-budget', 'setting-reserve', 'setting-meals'].forEach(id => {
+      document.getElementById(id).addEventListener('input', () => {
+        state.settings.budget = parseFloat(document.getElementById('setting-budget').value) || 0;
+        state.settings.reserve = parseFloat(document.getElementById('setting-reserve').value) || 0;
+        state.settings.mealsPerDay = Math.max(1, parseInt(document.getElementById('setting-meals').value, 10) || 3);
+        saveState();
+        renderAll();
+      });
+    });
+
+    document.getElementById('month-filter').addEventListener('change', renderAll);
+    document.getElementById('filter-type').addEventListener('change', renderAll);
+    document.getElementById('filter-category').addEventListener('change', renderAll);
+
+    document.getElementById('copy-sync-btn').addEventListener('click', () => {
+      const selectedMonth = document.getElementById('month-filter').value;
+      const monthTx = state.transactions.filter(t => t.date.startsWith(selectedMonth));
+      const lines = monthTx.map(t => `${t.date} | ${t.type === 'income' ? '收入' : '支出'} | ${t.title} | ${t.category} | ${t.payment} | HK$${Number(t.amount).toFixed(2)}${t.note ? ' | ' + t.note : ''}`);
+      copyTextToClipboard(`請幫我將以下 ${selectedMonth} 收支同步至「每月收支紀錄表」：\n` + lines.join('\n'));
+    });
+
+    document.getElementById('export-csv-btn').addEventListener('click', () => {
+      const selectedMonth = document.getElementById('month-filter').value;
+      const monthTx = state.transactions.filter(t => t.date.startsWith(selectedMonth));
+      const header = ['日期', '類型', '商戶/項目', '類別', '付款方式', '細項備註', '金額(HKD)'];
+      const rows = monthTx.map(t => [
+        t.date,
+        t.type === 'income' ? '收入' : '支出',
+        `"${(t.title || '').replace(/"/g, '""')}"`,
+        t.category,
+        t.payment || '',
+        `"${(t.note || '').replace(/"/g, '""')}"`,
+        Number(t.amount).toFixed(2)
+      ].join(','));
+      const csv = '\uFEFF' + [header.join(','), ...rows].join('\n');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `收支紀錄_${selectedMonth}.csv`;
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      URL.revokeObjectURL(url);
+      showToast('已匯出 CSV 檔案');
+    });
+
+    document.getElementById('open-reset-btn').addEventListener('click', () => {
+      document.getElementById('reset-modal').classList.remove('hidden');
+    });
+    document.getElementById('cancel-reset-btn').addEventListener('click', () => {
+      document.getElementById('reset-modal').classList.add('hidden');
+    });
+    document.getElementById('confirm-reset-btn').addEventListener('click', () => {
+      state = JSON.parse(JSON.stringify(INITIAL_DATA));
+      saveState();
+      syncSettingsInputs();
+      renderAll();
+      document.getElementById('reset-modal').classList.add('hidden');
+      showToast('已重設為 12 月初始資料');
+    });
+
+    function updateSyncBadge() {
+      const badge = document.getElementById('sync-status-badge');
+      const url = (state.settings.webhookUrl || '').trim();
+      if (url.startsWith('https://script.google.com/')) {
+        badge.textContent = '已啟用直接同步';
+        badge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-700';
+      } else if (url) {
+        badge.textContent = '網址格式待確認';
+        badge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-amber-100 text-amber-700';
+      } else {
+        badge.textContent = '未設定';
+        badge.className = 'text-[11px] font-medium px-2 py-0.5 rounded-full bg-slate-100 text-slate-500';
+      }
+    }
+
+    function syncSettingsInputs() {
+      document.getElementById('setting-budget').value = state.settings.budget;
+      document.getElementById('setting-reserve').value = state.settings.reserve;
+      document.getElementById('setting-meals').value = state.settings.mealsPerDay;
+      document.getElementById('setting-webhook').value = state.settings.webhookUrl || '';
+      updateSyncBadge();
+    }
+
+    async function syncFromSheet(silent = false) {
+      const webhookUrl = (state.settings.webhookUrl || '').trim();
+      if (!webhookUrl.startsWith('https://script.google.com/')) {
+        if (!silent) showToast('請先於下方設定 Google Sheet 直接同步網址', 'error');
+        return;
+      }
+      const btn = document.getElementById('pull-sync-btn');
+      if (btn) {
+        btn.disabled = true;
+        btn.textContent = '同步中...';
+      }
+      try {
+        const res = await fetch(webhookUrl, { method: 'GET', redirect: 'follow' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
+        const data = await res.json();
+        if (data && Array.isArray(data.transactions)) {
+          if (data.transactions.length === 0) {
+            if (!silent) showToast('Google Sheet 回傳 0 筆紀錄，請確認已貼上最新版 Apps Script 並重新部署', 'error');
+            return;
+          }
+          state.transactions = data.transactions.map(t => Object.assign({}, t, {
+            date: String(t.date || '').replace(/\//g, '-').slice(0, 10)
+          }));
+          if (data.settings) {
+            state.settings.budget = Number(data.settings.budget) || state.settings.budget;
+            state.settings.reserve = Number(data.settings.reserve) || state.settings.reserve;
+            state.settings.mealsPerDay = Math.max(1, Number(data.settings.mealsPerDay) || state.settings.mealsPerDay);
+          }
+          saveState();
+          syncSettingsInputs();
+          renderAll();
+          if (!silent) showToast(`已從 Google Sheet 同步最新 ${state.transactions.length} 筆紀錄`);
+        } else {
+          throw new Error('Invalid payload');
+        }
+      } catch (err) {
+        if (!silent) showToast('無法從 Google Sheet 拉取資料，請確認 Apps Script 已更新並重新部署新版本', 'error');
+      } finally {
+        if (btn) {
+          btn.disabled = false;
+          btn.textContent = '🔄 立即同步';
+        }
+      }
+    }
+
+    document.getElementById('pull-sync-btn').addEventListener('click', () => syncFromSheet(false));
+
+    // Init
+    (function init() {
+      const today = new Date();
+      const yyyy = today.getFullYear();
+      const mm = String(today.getMonth() + 1).padStart(2, '0');
+      const dd = String(today.getDate()).padStart(2, '0');
+      document.getElementById('entry-date').value = `${yyyy}-${mm}-${dd}`;
+
+      setEntryType('expense');
+      populateFilterCategories();
+      syncSettingsInputs();
+      renderAll();
+      syncFromSheet(true);
+    })();
+  </script>
+</body>
+</html>
